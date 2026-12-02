@@ -1,0 +1,690 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ───────────────────────── Identity & workspace ─────────────────────────
+
+model CoupleWorkspace {
+  id         String   @id @default(cuid())
+  name       String
+  inviteCode String   @unique
+  startDate  DateTime @db.Date
+  endDate    DateTime @db.Date
+  createdAt  DateTime @default(now())
+
+  members         User[]
+  countryVisits   CountryVisit[]
+  itineraries     Itinerary[]
+  bucketItems     BucketListItem[]
+  customExperiences Experience[]
+  customDestinations Destination[]
+  budget          Budget?
+  expenses        Expense[]
+  exchangeRates   ExchangeRate[]
+  journalEntries  JournalEntry[]
+  media           Media[]
+  documents       TravelDocument[]
+  checklists      Checklist[]
+  contacts        EmergencyContact[]
+  achievements    WorkspaceAchievement[]
+  comments        Comment[]
+  bookings        TravelBooking[]
+  accommodations  Accommodation[]
+  dishes          DishLog[]
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  name         String
+  workspaceId  String?
+  avatarUrl    String?
+  nationality  String?
+  travelStyle  String?
+  favoriteDestinations String?
+  foodPreferences      String?
+  adventurePreferences String?
+  // Passport: number is AES-256-GCM encrypted at rest; only the last 4 digits are ever sent to the browser.
+  passportNumberEnc String?
+  passportLast4     String?
+  passportCountry   String?
+  passportExpiry    DateTime? @db.Date
+  createdAt    DateTime @default(now())
+
+  workspace    CoupleWorkspace? @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
+  sessions     Session[]
+  journalEntries JournalEntry[]
+  comments     Comment[]
+  votes        Vote[]
+  media        Media[]
+  expensesPaid Expense[]          @relation("ExpensePaidBy")
+  bucketAdded  BucketListItem[]   @relation("BucketAddedBy")
+  documents    TravelDocument[]
+  checkedItems ChecklistItem[]
+
+  @@index([workspaceId])
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  tokenHash String   @unique
+  userId    String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// ───────────────────────── Geography (global, seeded) ─────────────────────────
+
+model Continent {
+  id        String    @id @default(cuid())
+  code      String    @unique @db.VarChar(2)
+  name      String    @unique
+  sortOrder Int
+  countries Country[]
+}
+
+model Country {
+  id           String   @id @default(cuid())
+  iso3         String   @unique @db.Char(3)
+  iso2         String   @unique @db.Char(2)
+  ccn3         String   @unique @db.Char(3)
+  name         String
+  officialName String
+  capital      String
+  flag         String
+  continentId  String
+  subregion    String
+  lat          Float
+  lng          Float
+  areaKm2      Int
+  languages    String[]
+  currencies   String[]
+  foods        String[]
+  localExperience String
+  bestTime     String
+  dailyBudgetUsd Int
+  defaultYear  Int
+  isUnMember   Boolean
+
+  continent    Continent       @relation(fields: [continentId], references: [id])
+  landmarks    Landmark[]
+  destinations Destination[]
+  experiences  Experience[]
+  visits       CountryVisit[]
+  stops        ItineraryStop[]
+  expenses     Expense[]
+  journalEntries JournalEntry[]
+  documents    TravelDocument[]
+  comments     Comment[]
+  votes        Vote[]
+  dishes       DishLog[]
+
+  @@index([continentId])
+  @@index([name])
+}
+
+model Landmark {
+  id        String  @id @default(cuid())
+  countryId String
+  name      String
+  position  Int     @default(0)
+  country   Country @relation(fields: [countryId], references: [id], onDelete: Cascade)
+
+  @@unique([countryId, name])
+}
+
+enum DestinationCategory {
+  LANDMARK
+  NATURAL_WONDER
+  UNESCO
+  BEACH_ISLAND
+  MOUNTAIN_HIKING
+  ADVENTURE
+  CULTURE
+  FOOD
+  FESTIVAL
+  ROMANTIC
+  HIDDEN_GEM
+}
+
+model Destination {
+  id           String              @id @default(cuid())
+  slug         String              @unique
+  name         String
+  countryId    String
+  category     DestinationCategory
+  tags         DestinationCategory[]
+  description  String
+  imageUrl     String
+  bestSeason   String
+  durationDays Int
+  budgetUsd    Int
+  workspaceId  String?             // null = curated catalogue entry
+
+  country      Country             @relation(fields: [countryId], references: [id], onDelete: Cascade)
+  workspace    CoupleWorkspace?    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  bucketItems  BucketListItem[]
+  comments     Comment[]
+  votes        Vote[]
+
+  @@index([countryId])
+  @@index([category])
+}
+
+enum ExperienceCategory {
+  NATURE
+  ADVENTURE
+  CULTURE
+  FOOD
+  ROMANCE
+}
+
+enum Difficulty {
+  EASY
+  MODERATE
+  CHALLENGING
+  EXTREME
+}
+
+model Experience {
+  id          String             @id @default(cuid())
+  title       String
+  destination String
+  countryId   String?
+  category    ExperienceCategory
+  imageUrl    String?
+  estCostUsd  Int
+  difficulty  Difficulty
+  bestSeason  String
+  isCurated   Boolean            @default(false)
+  workspaceId String?            // null = global catalogue; set = custom experience of a couple
+
+  country     Country?           @relation(fields: [countryId], references: [id], onDelete: SetNull)
+  workspace   CoupleWorkspace?   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  bucketItems BucketListItem[]
+
+  @@index([category])
+  @@index([countryId])
+  @@index([workspaceId])
+}
+
+// ───────────────────────── Couple's journey ─────────────────────────
+
+enum VisitStatus {
+  DREAM
+  PLANNED
+  VISITED
+}
+
+model CountryVisit {
+  id          String      @id @default(cuid())
+  workspaceId String
+  countryId   String
+  status      VisitStatus
+  visitedAt   DateTime?   @db.Date
+  notes       String?
+  budgetUsd   Int?
+  updatedAt   DateTime    @updatedAt
+
+  workspace   CoupleWorkspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  country     Country         @relation(fields: [countryId], references: [id], onDelete: Cascade)
+  media       Media[]
+
+  @@unique([workspaceId, countryId])
+  @@index([workspaceId, status])
+}
+
+enum BucketStatus {
+  PLANNED
+  COMPLETED
+}
+
+// "BucketList" — each row is one experience or destination on the couple's list.
+// Exactly one of experienceId / destinationId is set (enforced by a CHECK constraint in the migration).
+model BucketListItem {
+  id            String       @id @default(cuid())
+  workspaceId   String
+  experienceId  String?
+  destinationId String?
+  status        BucketStatus @default(PLANNED)
+  completedAt   DateTime?    @db.Date
+  notes         String?
+  addedById     String?
+  createdAt     DateTime     @default(now())
+
+  workspace     CoupleWorkspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  experience    Experience?     @relation(fields: [experienceId], references: [id], onDelete: Cascade)
+  destination   Destination?    @relation(fields: [destinationId], references: [id], onDelete: Cascade)
+  addedBy       User?           @relation("BucketAddedBy", fields: [addedById], references: [id], onDelete: SetNull)
+  media         Media[]
+  comments      Comment[]
+
+  @@unique([workspaceId, experienceId])
+  @@unique([workspaceId, destinationId])
+  @@index([workspaceId, status])
+}
+
+model Itinerary {
+  id          String   @id @default(cuid())
+  workspaceId String
+  yearNumber  Int
+  title       String
+  region      String
+  summary     String
+  imageUrl    String
+  startDate   DateTime @db.Date
+  endDate     DateTime @db.Date
+
+  workspace   CoupleWorkspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  stops       ItineraryStop[]
+
+  @@unique([workspaceId, yearNumber])
+}
+
+model ItineraryStop {
+  id            String    @id @default(cuid())
+  itineraryId   String
+  countryId     String?   // null for non-country stops such as Antarctica
+  label         String?
+  position      Int
+  arrivalDate   DateTime? @db.Date
+  departureDate DateTime? @db.Date
+  notes         String?
+  completed     Boolean   @default(false)
+
+  itinerary     Itinerary @relation(fields: [itineraryId], references: [id], onDelete: Cascade)
+  country       Country?  @relation(fields: [countryId], references: [id], onDelete: Cascade)
+  days          ItineraryDay[]
+  bookings      TravelBooking[]
+  accommodations Accommodation[]
+  comments      Comment[]
+
+  @@index([itineraryId, position])
+  @@index([countryId])
+}
+
+// A city / location segment with its activities inside a stop.
+model ItineraryDay {
+  id         String    @id @default(cuid())
+  stopId     String
+  date       DateTime? @db.Date
+  city       String
+  activities String?
+  costUsd    Int       @default(0)
+
+  stop       ItineraryStop @relation(fields: [stopId], references: [id], onDelete: Cascade)
+
+  @@index([stopId])
+}
+
+enum TransportType {
+  FLIGHT
+  TRAIN
+  BUS
+  FERRY
+  CAR
+  OTHER
+}
+
+model TravelBooking {
+  id          String        @id @default(cuid())
+  workspaceId String
+  stopId      String?
+  type        TransportType
+  provider    String
+  reference   String?
+  fromPlace   String
+  toPlace     String
+  departAt    DateTime?
+  arriveAt    DateTime?
+  costUsd     Int           @default(0)
+  notes       String?
+
+  workspace   CoupleWorkspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  stop        ItineraryStop?  @relation(fields: [stopId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId, departAt])
+}
+
+model Accommodation {
+  id           String    @id @default(cuid())
+  workspaceId  String
+  stopId       String?
+  name         String
+  address      String?
+  checkIn      DateTime? @db.Date
+  checkOut     DateTime? @db.Date
+  costUsd      Int       @default(0)
+  confirmation String?
+  url          String?
+
+  workspace    CoupleWorkspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  stop         ItineraryStop?  @relation(fields: [stopId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId, checkIn])
+}
+
+// ───────────────────────── Money ─────────────────────────
+
+enum BudgetCategory {
+  ACCOMMODATION
+  FOOD
+  TRANSPORTATION
+  FLIGHTS
+  ACTIVITIES
+  VISAS
+  INSURANCE
+  SHOPPING
+  EMERGENCY
+  SPECIAL
+}
+
+model Budget {
+  id            String   @id @default(cuid())
+  workspaceId   String   @unique
+  currency      String   @default("USD") @db.Char(3)
+  totalMinCents BigInt
+  totalMaxCents BigInt
+  targetCents   BigInt
+
+  workspace     CoupleWorkspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  allocations   BudgetAllocation[]
+}
+
+model BudgetAllocation {
+  id           String         @id @default(cuid())
+  budgetId     String
+  category     BudgetCategory
+  plannedCents BigInt
+
+  budget       Budget @relation(fields: [budgetId], references: [id], onDelete: Cascade)
+
+  @@unique([budgetId, category])
+}
+
+enum SplitType {
+  SHARED
+  PERSONAL
+}
+
+model Expense {
+  id             String         @id @default(cuid())
+  workspaceId    String
+  date           DateTime       @db.Date
+  description    String
+  category       BudgetCategory
+  amountMinor    Int            // in `currency` minor units
+  currency       String         @db.Char(3)
+  amountUsdCents Int            // converted at entry time with the workspace's rate
+  countryId      String?
+  paidById       String?
+  split          SplitType      @default(SHARED)
+  createdAt      DateTime       @default(now())
+
+  workspace      CoupleWorkspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  country        Country?        @relation(fields: [countryId], references: [id], onDelete: SetNull)
+  paidBy         User?           @relation("ExpensePaidBy", fields: [paidById], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId, date])
+  @@index([workspaceId, category])
+  @@index([countryId])
+}
+
+model ExchangeRate {
+  id          String   @id @default(cuid())
+  workspaceId String
+  currency    String   @db.Char(3)
+  perUsd      Decimal  @db.Decimal(18, 6)
+  updatedAt   DateTime @updatedAt
+
+  workspace   CoupleWorkspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, currency])
+}
+
+// ───────────────────────── Memories ─────────────────────────
+
+enum Mood {
+  BLISSFUL
+  ADVENTUROUS
+  PEACEFUL
+  ROMANTIC
+  CURIOUS
+  TIRED
+  HOMESICK
+}
+
+model JournalEntry {
+  id           String   @id @default(cuid())
+  workspaceId  String
+  authorId     String?
+  date         DateTime @db.Date
+  title        String
+  body         String
+  countryId    String?
+  locationName String?
+  lat          Float?
+  lng          Float?
+  mood         Mood     @default(PEACEFUL)
+  isFavorite   Boolean  @default(false)
+  createdAt    DateTime @default(now())
+
+  workspace    CoupleWorkspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  author       User?           @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  country      Country?        @relation(fields: [countryId], references: [id], onDelete: SetNull)
+  media        Media[]
+  comments     Comment[]
+
+  @@index([workspaceId, date])
+}
+
+enum MediaKind {
+  IMAGE
+  VIDEO
+}
+
+model Media {
+  id               String    @id @default(cuid())
+  workspaceId      String
+  uploadedById     String?
+  kind             MediaKind
+  url              String
+  storageKey       String?
+  caption          String?
+  journalEntryId   String?
+  countryVisitId   String?
+  bucketListItemId String?
+  createdAt        DateTime  @default(now())
+
+  workspace        CoupleWorkspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  uploadedBy       User?           @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+  journalEntry     JournalEntry?   @relation(fields: [journalEntryId], references: [id], onDelete: Cascade)
+  countryVisit     CountryVisit?   @relation(fields: [countryVisitId], references: [id], onDelete: Cascade)
+  bucketListItem   BucketListItem? @relation(fields: [bucketListItemId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+  @@index([journalEntryId])
+}
+
+model DishLog {
+  id          String   @id @default(cuid())
+  workspaceId String
+  name        String
+  countryId   String?
+  triedAt     DateTime @db.Date
+  rating      Int?
+
+  workspace   CoupleWorkspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  country     Country?        @relation(fields: [countryId], references: [id], onDelete: SetNull)
+
+  @@unique([workspaceId, name])
+}
+
+// ───────────────────────── Preparation ─────────────────────────
+
+enum DocumentType {
+  VISA
+  INSURANCE
+  FLIGHT
+  RESERVATION
+  VACCINATION
+  ENTRY_REQUIREMENT
+  OTHER
+}
+
+enum DocumentStatus {
+  TO_RESEARCH
+  IN_PROGRESS
+  READY
+  NOT_REQUIRED
+  EXPIRED
+}
+
+model TravelDocument {
+  id            String         @id @default(cuid())
+  workspaceId   String
+  ownerId       String?        // null = shared by both travelers
+  type          DocumentType
+  title         String
+  countryId     String?
+  status        DocumentStatus @default(TO_RESEARCH)
+  issuedAt      DateTime?      @db.Date
+  expiresAt     DateTime?      @db.Date
+  referenceEnc  String?        // encrypted; never sent to the browser
+  referenceLast4 String?
+  notes         String?
+  sourceUrl     String?        // authoritative source the couple checked
+  lastCheckedAt DateTime?      @db.Date
+  createdAt     DateTime       @default(now())
+
+  workspace     CoupleWorkspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  owner         User?           @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+  country       Country?        @relation(fields: [countryId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId, type])
+  @@index([workspaceId, expiresAt])
+}
+
+enum ChecklistKind {
+  PACKING
+  HEALTH
+  PRE_DEPARTURE
+  CUSTOM
+}
+
+model Checklist {
+  id          String        @id @default(cuid())
+  workspaceId String
+  title       String
+  kind        ChecklistKind
+  position    Int           @default(0)
+
+  workspace   CoupleWorkspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  items       ChecklistItem[]
+
+  @@index([workspaceId])
+}
+
+model ChecklistItem {
+  id          String    @id @default(cuid())
+  checklistId String
+  label       String
+  done        Boolean   @default(false)
+  doneById    String?
+  position    Int       @default(0)
+
+  checklist   Checklist @relation(fields: [checklistId], references: [id], onDelete: Cascade)
+  doneBy      User?     @relation(fields: [doneById], references: [id], onDelete: SetNull)
+
+  @@index([checklistId, position])
+}
+
+model EmergencyContact {
+  id          String  @id @default(cuid())
+  workspaceId String
+  name        String
+  relation    String
+  phone       String
+  email       String?
+  notes       String?
+
+  workspace   CoupleWorkspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+}
+
+// ───────────────────────── Social & milestones ─────────────────────────
+
+model Achievement {
+  id          String @id @default(cuid())
+  code        String @unique
+  title       String
+  description String
+  metric      String
+  threshold   Int
+  tier        String
+
+  unlocks     WorkspaceAchievement[]
+}
+
+model WorkspaceAchievement {
+  id            String   @id @default(cuid())
+  workspaceId   String
+  achievementId String
+  unlockedAt    DateTime @default(now())
+
+  workspace     CoupleWorkspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  achievement   Achievement     @relation(fields: [achievementId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, achievementId])
+}
+
+model Comment {
+  id               String   @id @default(cuid())
+  workspaceId      String
+  authorId         String?
+  body             String
+  countryId        String?
+  destinationId    String?
+  bucketListItemId String?
+  journalEntryId   String?
+  itineraryStopId  String?
+  createdAt        DateTime @default(now())
+
+  workspace        CoupleWorkspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  author           User?           @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  country          Country?        @relation(fields: [countryId], references: [id], onDelete: Cascade)
+  destination      Destination?    @relation(fields: [destinationId], references: [id], onDelete: Cascade)
+  bucketListItem   BucketListItem? @relation(fields: [bucketListItemId], references: [id], onDelete: Cascade)
+  journalEntry     JournalEntry?   @relation(fields: [journalEntryId], references: [id], onDelete: Cascade)
+  itineraryStop    ItineraryStop?  @relation(fields: [itineraryStopId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, countryId])
+  @@index([workspaceId, destinationId])
+}
+
+// A traveler's vote on a country or destination (+1 / -1). One vote per user per target.
+model Vote {
+  id            String       @id @default(cuid())
+  userId        String
+  countryId     String?
+  destinationId String?
+  value         Int
+  createdAt     DateTime     @default(now())
+
+  user          User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  country       Country?     @relation(fields: [countryId], references: [id], onDelete: Cascade)
+  destination   Destination? @relation(fields: [destinationId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, countryId])
+  @@unique([userId, destinationId])
+}
