@@ -1,0 +1,57 @@
+@import "tailwindcss";
+@import "@fontsource-variable/manrope";
+@import "@fontsource/cormorant-garamond/500.css";
+@import "@fontsource/cormorant-garamond/600.css";
+@import "@fontsource/cormorant-garamond/500-italic.css";
+@import "maplibre-gl/dist/maplibre-gl.css";
+
+@theme {
+  --color-navy: #101c2c;
+  --color-ocean: #19344a;
+  --color-ivory: #f7f5ef;
+  --color-gold: #c7a66a;
+  --color-gold-deep: #a8874d;
+  --color-sand: #e6ded0;
+  --color-sage: #78917d;
+  --color-mist: #b9bdc2;
+  --color-ink: #101c2c;
+  --color-muted: #5b6672;
+  --font-display: "Cormorant Garamond", "Playfair Display", Georgia, serif;
+  --font-sans: "Manrope Variable", "Inter", system-ui, sans-serif;
+  --radius-card: 6px;
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@layer base {
+  html { background: var(--color-ivory); color: var(--color-ink); -webkit-font-smoothing: antialiased; }
+  body { font-family: var(--font-sans); font-size: 15px; line-height: 1.6; overflow-x: clip; }
+  h1, h2, h3, .display { font-family: var(--font-display); font-weight: 500; letter-spacing: -0.01em; line-height: 1.05; }
+  ::selection { background: var(--color-gold); color: var(--color-navy); }
+  :focus-visible { outline: 2px solid var(--color-gold); outline-offset: 2px; }
+  input, select, textarea { font-size: 16px; }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+  }
+}
+
+@utility field { @apply w-full rounded-[4px] border border-sand bg-white px-3 py-2.5 text-[15px] text-ink outline-none transition placeholder:text-muted/60 focus:border-gold focus:ring-2 focus:ring-gold/25; }
+@utility label { @apply mb-1.5 block text-[13px] font-medium text-muted; }
+@utility btn { @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-[4px] px-5 text-[14px] font-semibold tracking-wide transition duration-200 disabled:cursor-not-allowed disabled:opacity-50; }
+@utility btn-gold { @apply btn bg-gold text-navy hover:bg-[#d4b57c] active:bg-gold-deep; }
+@utility btn-navy { @apply btn bg-navy text-ivory hover:bg-ocean; }
+@utility btn-ghost { @apply btn border border-sand bg-transparent text-ink hover:border-gold hover:bg-white; }
+@utility btn-ghost-light { @apply btn border border-white/30 text-white hover:border-gold hover:text-gold; }
+@utility chip { @apply inline-flex items-center gap-1.5 rounded-full border border-sand bg-white px-3 py-1 text-[13px] text-ink transition hover:border-gold; }
+@utility chip-on { @apply border-navy bg-navy text-ivory hover:border-navy; }
+@utility panel { @apply rounded-[6px] border border-sand bg-white; }
+@utility eyebrow { @apply text-[13px] font-medium text-gold-deep; }
+@utility rule { @apply h-px w-full bg-sand; }
+@utility num { font-family: var(--font-display); font-variant-numeric: lining-nums tabular-nums; }
+
+.fade-up { animation: fade-up 0.7s var(--ease-out-soft) both; }
+@keyframes fade-up { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+.ken-burns { animation: ken 28s ease-in-out infinite alternate; }
+@keyframes ken { from { transform: scale(1.04); } to { transform: scale(1.14) translate(-1.5%, -1%); } }
+
+.maplibregl-ctrl-attrib { font-size: 11px; }
+.maplibregl-canvas { outline: none; }
